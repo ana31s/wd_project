@@ -1,0 +1,215 @@
+Wearable Devices Project 2026–27
+DREAMT analysis project
+===============================
+
+1. Scope
+
+This student project uses DREAMT (Dataset for Real-time sleep stage
+EstimAtion using Multisensor wearable Technology) to analyse overnight
+signals from the Empatica E4 alongside polysomnography (PSG) annotations
+and participant information. Build a reusable Python pipeline for signal
+quality assessment, feature extraction and statistical analysis.
+
+The clinical question, primary outcome, exposures, covariates and eligible
+cohort are pending. REM/NREM differences, AHI and medical-history variables
+such as depression and snoring are candidate analyses. Keep them configurable.
+Start with descriptive statistics and interpretable models once the question
+is set. Predictive modelling is optional and depends on the question.
+
+2. Project layout
+
+WD_project_code/
+├── project_description.txt
+├── data/
+│   ├── participant_info.csv
+│   └── data_64Hz/
+├── src/
+│   ├── preprocessing.py
+│   ├── quality_control.py
+│   ├── feature_extraction.py
+│   ├── aggregation.py
+│   ├── statistical_tests.py
+│   ├── regression.py
+│   └── config.py
+├── results/
+│   ├── patient_features.csv
+│   ├── statistical_tests.csv
+│   └── regression_results.csv
+└── notebooks/
+    ├── 01_exploratory_analysis.ipynb
+    ├── 02_feature_extraction.ipynb
+    └── 03_statistical_analysis.ipynb
+
+Planned module responsibilities
+
+- preprocessing.py loads and prepares participant and wearable data,
+  standardises participant IDs and labels, and assigns PSG epochs when needed.
+- quality_control.py summarises missingness, signal coverage, discontinuities
+  and alignment checks by participant, signal and sleep stage.
+- feature_extraction.py computes wearable features for the selected segment,
+  such as all sleep, REM, pooled NREM or an individual epoch.
+- aggregation.py assembles stage-level summaries and participant-level
+  features, checks join keys and writes results/patient_features.csv.
+- statistical_tests.py runs statistical comparisons with effect sizes and
+  confidence intervals and writes results/statistical_tests.csv.
+- regression.py fits unadjusted and adjusted models, reports diagnostics
+  and writes results/regression_results.csv.
+- config.py holds shared defaults for paths, labels, coverage rules and
+  feature settings. The final analysis defines the outcome and covariates.
+
+The three notebooks call these modules for exploratory analysis and quality
+checks, feature generation, and statistical analysis, respectively.
+
+Before writing code, verify the actual data paths, columns, sampling rates,
+units, participant IDs and offset-table schema. Preserve the source files
+and pass input and output locations as arguments. If the earlier
+preprocess_participant_info.py, preprocess_snoring.py or label_sleep_epochs.py
+scripts are available, reuse applicable logic when implementing preprocessing.py.
+
+3. Inputs and analysis units
+
+DREAMT v2.2.0 documents 100 participants recruited at the Duke University
+Health System Sleep Disorder Lab between May and September 2022. Overnight
+PSG was recorded alongside an Empatica E4 worn on the left wrist, with
+wearable recording starting before PSG. The source cohort had a mean age
+of 56.2 years (SD 16.6) and a mean BMI of 33.7 kg/m² (SD 8.6). This is a
+single sleep-lab cohort. Report the actual analytic sample after exclusions
+and discuss applicability to other populations and home recordings.
+
+- participant_info.csv uses SID as the participant identifier. Metadata.txt
+  lists Age, GEDNER (documented spelling, verify against the CSV), BMI
+  (kg/m²), AHI and OAHI (events/hour), Mean_SaO2 (%), Arousal Index,
+  MEDICAL_HISTORY and Sleep_Disorders. AHI and OAHI are separate fields.
+  The two history fields record selected conditions, so their completeness
+  limits any analysis that treats those entries as outcomes.
+- data_64Hz/<SID>_whole_df.csv is the primary wearable input. It includes
+  TIMESTAMP (elapsed seconds from a shifted origin), Empatica E4 signals
+  aligned on a 64 Hz grid and PSG-derived annotations. Documented original
+  rates and units are BVP 64 Hz (arbitrary units), ACC_X/ACC_Y/ACC_Z 32 Hz
+  (1/64 g), EDA 4 Hz (µS), TEMP 4 Hz (°C) and HR 1 Hz (bpm). HR and IBI
+  (ms) are derived from BVP. Check how distinct IBI observations appear
+  on the released grid before deriving beat-to-beat variability measures.
+- data_100Hz/<SID>_PSG_df.csv combines resampled wearable and PSG channels.
+  Relevant PSG channels include ECG, airflow, respiratory effort, SAO2
+  and SNORE. Use this version when the analysis requires a PSG waveform
+  reference. Metadata.txt repeats a 64 Hz timestamp note for this file,
+  while the dataset documentation describes a 100 Hz grid. Verify the
+  interval from TIMESTAMP before using either format.
+- Sleep_Stage contains technician-scored 30-second PSG sleep labels.
+  R is REM, and N1/N2/N3 are NREM. P is preparation, W is wake and Missing
+  indicates no label. The 100 Hz version encodes preparation as W. The
+  project's sleep-only 64 Hz preprocessing removed P, W and Missing
+  rows and retained their surrounding original timestamps. Use the
+  original files when those labels or durations are needed.
+- Respiratory annotation columns are Obstructive_Apnea, Central_Apnea,
+  Hypopnea and Mixed_Apnea. A value of 1 flags the event at that timestamp.
+  Verify how contiguous flagged rows represent an event before deriving
+  counts or rates. Participant AHI is available directly in the source
+  table. PSG SNORE and a history entry for snoring are separate measures.
+- Alignment: existing work estimated PSG epoch offsets by participant.
+  Check the offset definition and sign. Derive 30-second epoch IDs from
+  original timestamps and the verified PSG epoch origin. Keep gaps in
+  the original time axis. Flag participants with inconsistent offsets
+  for review and track their inclusion in epoch-based analyses.
+- The participant is the default independent analysis unit. Keep epoch-
+  and stage-level tables available for analyses that need repeated measures.
+
+4. Reusable pipeline
+
+A. Prepare participant information
+   Validate unique participant IDs and record missingness. Retain continuous
+   AHI. If the selected analysis uses three categories, use AHI < 5,
+   5 <= AHI < 15 and AHI >= 15 as provisional cutoffs to confirm in the
+   analysis specification. Leave missing AHI unclassified. If using
+   depression or snoring from free-text medical history, document the
+   matching rules, handle negations and ambiguous entries, and retain a
+   missing/unknown category. An unmentioned condition should be treated
+   as absent only if the project adopts and documents that convention.
+
+B. Check signal quality and alignment
+   Summarise missing and valid observations by participant, signal and
+   sleep stage. Distinguish missing values from structural blanks caused
+   by differing sampling rates or event-based IBI observations. Track
+   valid duration, discontinuities, available sleep stages and epoch
+   alignment status. Keep exclusion rules configurable and report counts
+   and reasons at each step.
+
+C. Extract features
+   Start with summaries over all available sleep and separately over REM
+   and pooled NREM for each participant. Provide optional epoch-level
+   output when needed. Start with median, mean, standard deviation and IQR
+   of HR, BVP, EDA and temperature, plus summaries of accelerometer
+   magnitude after checking axis units. For IBI-derived variability
+   (e.g. RMSSD or SDNN), document valid-interval criteria and minimum
+   coverage. Compute successive differences within continuous valid runs
+   and avoid connecting intervals across recording gaps or stage changes.
+   Pool valid observations or weight summaries by their coverage as
+   appropriate. Record feature units, counts, durations and extraction
+   settings. Emit missing values for undefined features.
+
+D. Assemble analysis tables
+   Output a long feature table keyed by participant and stage (or epoch)
+   and a participant-level table for analysis. Validate key uniqueness
+   and join cardinality. Retain cohort and coverage information. Build
+   paired REM/NREM contrasts only for participants with both strata and
+   document the contrast direction.
+
+E. Describe and model
+   Report cohort size, group counts, missingness, feature distributions
+   and effect estimates with confidence intervals. Use paired methods
+   for within-participant REM/NREM comparisons and independent-group
+   methods for participant-level comparisons. If modelling repeated
+   observations, account for clustering within participant. Choose the
+   regression family once the outcome is specified, for example linear
+   for a continuous outcome, logistic for a binary outcome, or ordinal
+   logistic for ordered categories if its assumptions are appropriate.
+   Provide unadjusted and adjusted estimates with an explicit covariate
+   list, reference levels, analysis sample sizes and diagnostics. Plan
+   for multiple comparisons when testing many features and check
+   sensitivity to missingness and coverage criteria.
+
+5. Analysis and reporting approach from the course example
+
+- Once the question is chosen, state the intended user and clinical
+  decision, the literature rationale for the chosen measures, feasibility
+  given analytic sample sizes, quality of the reference, potential
+  confounders and limits of the intended claim.
+- Inspect representative recordings and label boundaries before applying
+  the pipeline to the cohort. Start with simple features and add filtering
+  or more complex features if the measure requires them. Use the same
+  implementation and settings for examples and cohort-wide runs.
+- Show a cohort flow from the available recordings to each analysis.
+  Give reasons for attrition and compare the available characteristics
+  of included and excluded participants. Review extreme values against
+  the corresponding recordings and justify exclusions by signal quality
+  or physiological criteria.
+- Check the wearable measurement against a suitable independent
+  reference when available, then assess the clinical association
+  separately. For example, a comparison to PSG ECG-derived measurements
+  would use overlapping valid segments. Document reference limitations.
+  Include representative participant examples alongside cohort summaries.
+- If prediction is added, compare to a simple baseline and, where
+  relevant, a clinical-only model. Use participant-level validation and
+  describe variability across splits. Check that predicted labels and
+  candidate predictors do not share information by construction.
+
+6. Implementation and outputs
+
+Keep file loading, preprocessing, feature extraction and statistical
+analysis callable independently. Pass cohort rules, feature definitions,
+coverage limits and model formulas as settings. Use notebooks to call
+these functions and display results. Produce reproducible CSV tables for
+quality control, features, cohort flow and statistical results, with
+figures as needed. Save the settings used for each analysis run. If
+prediction is added later, split by participant and fit transformations
+using training data within each split.
+
+When the clinical question is finalised, specify the cohort, outcome,
+exposures, analysis unit, primary comparison, covariates, missing-data
+rules and planned sensitivity analyses before running confirmatory models.
+
+7. Project references
+
+- DREAMT v2.2.0 PhysioNet dataset description (attached PDF).
+- Metadata.txt, DREAMT file and column definitions.
+- Wearable Devices Project 2026-27.pdf, course example and analysis guidance.
