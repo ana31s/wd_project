@@ -1,215 +1,592 @@
-Wearable Devices Project 2026–27
-DREAMT analysis project
-===============================
+DREAMT Wearable Devices Project 2026-2027
+=========================================
 
-1. Scope
+1. Purpose and research objective
 
-This student project uses DREAMT (Dataset for Real-time sleep stage
-EstimAtion using Multisensor wearable Technology) to analyse overnight
-signals from the Empatica E4 alongside polysomnography (PSG) annotations
-and participant information. Build a reusable Python pipeline for signal
-quality assessment, feature extraction and statistical analysis.
+This project develops a reproducible technical pipeline for studying the
+DREAMT (Dataset for Real-time sleep stage EstimAtion using Multisensor wearable
+Technology) cohort: overnight Empatica E4 physiological recordings, PSG-derived
+sleep-stage and respiratory annotations, and participant clinical metadata.
 
-The clinical question, primary outcome, exposures, covariates and eligible
-cohort are pending. REM/NREM differences, AHI and medical-history variables
-such as depression and snoring are candidate analyses. Keep them configurable.
-Start with descriptive statistics and interpretable models once the question
-is set. Predictive modelling is optional and depends on the question.
+The finalized research objective is association analysis. The primary outcome
+is sleep-disordered breathing severity, measured by AHI, investigated using
+binary and three-category AHI classifications and continuous AHI. The project
+also has a secondary exploratory objective examining whether selected
+AHI-associated features differ according to reported hypertension status.
+This is not a predictive classification project. Logistic regression is
+planned as an explanatory, multivariable association analysis with odds-ratio
+interpretation, not as validated patient-level prediction.
 
-2. Project layout
+REM/NREM comparisons are not the primary analysis. P and Missing are excluded
+from the primary eligible interval set, while W, R (REM), N1, N2 and N3
+(NREM) are included and pooled into the patient-level analysis. Depression and
+snoring are no longer current research outcomes.
 
-WD_project_code/
-├── project_description.txt
-├── data/
-│   ├── participant_info.csv
-│   └── data_64Hz/
-├── src/
-│   ├── preprocessing.py
-│   ├── quality_control.py
-│   ├── feature_extraction.py
-│   ├── aggregation.py
-│   ├── statistical_tests.py
-│   ├── regression.py
-│   └── config.py
-├── results/
-│   ├── patient_features.csv
-│   ├── statistical_tests.csv
-│   └── regression_results.csv
-└── notebooks/
-    ├── 01_exploratory_analysis.ipynb
-    ├── 02_feature_extraction.ipynb
-    └── 03_statistical_analysis.ipynb
+This document describes the technical foundations and existing implementation.
+The finalized research decisions, statistical plan, feature-selection
+procedure and methodological limitations are defined in
+final_pipeline_description.txt. That file is authoritative for the analysis
+plan. In case of conflict, it supersedes this technical overview.
 
-Planned module responsibilities
 
-- preprocessing.py loads and prepares participant and wearable data,
-  standardises participant IDs and labels, and assigns PSG epochs when needed.
-- quality_control.py summarises missingness, signal coverage, discontinuities
-  and alignment checks by participant, signal and sleep stage.
-- feature_extraction.py computes wearable features for the selected segment,
-  such as all sleep, REM, pooled NREM or an individual epoch.
-- aggregation.py assembles stage-level summaries and participant-level
-  features, checks join keys and writes results/patient_features.csv.
-- statistical_tests.py runs statistical comparisons with effect sizes and
-  confidence intervals and writes results/statistical_tests.csv.
-- regression.py fits unadjusted and adjusted models, reports diagnostics
-  and writes results/regression_results.csv.
-- config.py holds shared defaults for paths, labels, coverage rules and
-  feature settings. The final analysis defines the outcome and covariates.
+2. Dataset and file formats
 
-The three notebooks call these modules for exploratory analysis and quality
-checks, feature generation, and statistical analysis, respectively.
+DREAMT v2.2.0 contains approximately 100 participants. The participant
+metadata and default 64 Hz recording layout are:
 
-Before writing code, verify the actual data paths, columns, sampling rates,
-units, participant IDs and offset-table schema. Preserve the source files
-and pass input and output locations as arguments. If the earlier
-preprocess_participant_info.py, preprocess_snoring.py or label_sleep_epochs.py
-scripts are available, reuse applicable logic when implementing preprocessing.py.
+    data/
+      participant_info.csv
+      data_64Hz/
+        <SID>_whole_df.csv
 
-3. Inputs and analysis units
+The default repository configuration is provided by DataConfig:
 
-DREAMT v2.2.0 documents 100 participants recruited at the Duke University
-Health System Sleep Disorder Lab between May and September 2022. Overnight
-PSG was recorded alongside an Empatica E4 worn on the left wrist, with
-wearable recording starting before PSG. The source cohort had a mean age
-of 56.2 years (SD 16.6) and a mean BMI of 33.7 kg/m² (SD 8.6). This is a
-single sleep-lab cohort. Report the actual analytic sample after exclusions
-and discuss applicability to other populations and home recordings.
+- participant_info_path: data/participant_info.csv
+- recording_dir: data/data_64Hz
+- recording_suffix: "_whole_df.csv"
+- storage_sampling_rate: 64 Hz
+- chunk_size: 100,000 rows
 
-- participant_info.csv uses SID as the participant identifier. Metadata.txt
-  lists Age, GEDNER (documented spelling, verify against the CSV), BMI
-  (kg/m²), AHI and OAHI (events/hour), Mean_SaO2 (%), Arousal Index,
-  MEDICAL_HISTORY and Sleep_Disorders. AHI and OAHI are separate fields.
-  The two history fields record selected conditions, so their completeness
-  limits any analysis that treats those entries as outcomes.
-- data_64Hz/<SID>_whole_df.csv is the primary wearable input. It includes
-  TIMESTAMP (elapsed seconds from a shifted origin), Empatica E4 signals
-  aligned on a 64 Hz grid and PSG-derived annotations. Documented original
-  rates and units are BVP 64 Hz (arbitrary units), ACC_X/ACC_Y/ACC_Z 32 Hz
-  (1/64 g), EDA 4 Hz (µS), TEMP 4 Hz (°C) and HR 1 Hz (bpm). HR and IBI
-  (ms) are derived from BVP. Check how distinct IBI observations appear
-  on the released grid before deriving beat-to-beat variability measures.
-- data_100Hz/<SID>_PSG_df.csv combines resampled wearable and PSG channels.
-  Relevant PSG channels include ECG, airflow, respiratory effort, SAO2
-  and SNORE. Use this version when the analysis requires a PSG waveform
-  reference. Metadata.txt repeats a 64 Hz timestamp note for this file,
-  while the dataset documentation describes a 100 Hz grid. Verify the
-  interval from TIMESTAMP before using either format.
-- Sleep_Stage contains technician-scored 30-second PSG sleep labels.
-  R is REM, and N1/N2/N3 are NREM. P is preparation, W is wake and Missing
-  indicates no label. The 100 Hz version encodes preparation as W. The
-  project's sleep-only 64 Hz preprocessing removed P, W and Missing
-  rows and retained their surrounding original timestamps. Use the
-  original files when those labels or durations are needed.
-- Respiratory annotation columns are Obstructive_Apnea, Central_Apnea,
-  Hypopnea and Mixed_Apnea. A value of 1 flags the event at that timestamp.
-  Verify how contiguous flagged rows represent an event before deriving
-  counts or rates. Participant AHI is available directly in the source
-  table. PSG SNORE and a history entry for snoring are separate measures.
-- Alignment: existing work estimated PSG epoch offsets by participant.
-  Check the offset definition and sign. Derive 30-second epoch IDs from
-  original timestamps and the verified PSG epoch origin. Keep gaps in
-  the original time axis. Flag participants with inconsistent offsets
-  for review and track their inclusion in epoch-based analyses.
-- The participant is the default independent analysis unit. Keep epoch-
-  and stage-level tables available for analyses that need repeated measures.
+DataConfig, PSGConfig, QualityConfig, PreprocessingConfig, WindowConfig and
+FeatureConfig are frozen dataclass configurations in src/config.py.
+Participant-specific epoch origins can be supplied through
+DataConfig.epoch_origins; the repository does not infer or estimate offsets.
 
-4. Reusable pipeline
+ Participant metadata
 
-A. Prepare participant information
-   Validate unique participant IDs and record missingness. Retain continuous
-   AHI. If the selected analysis uses three categories, use AHI < 5,
-   5 <= AHI < 15 and AHI >= 15 as provisional cutoffs to confirm in the
-   analysis specification. Leave missing AHI unclassified. If using
-   depression or snoring from free-text medical history, document the
-   matching rules, handle negations and ambiguous entries, and retain a
-   missing/unknown category. An unmentioned condition should be treated
-   as absent only if the project adopts and documents that convention.
+participant_info.csv is indexed by SID. PatientRepository validates:
 
-B. Check signal quality and alignment
-   Summarise missing and valid observations by participant, signal and
-   sleep stage. Distinguish missing values from structural blanks caused
-   by differing sampling rates or event-based IBI observations. Track
-   valid duration, discontinuities, available sleep stages and epoch
-   alignment status. Keep exclusion rules configurable and report counts
-   and reasons at each step.
+- A unique participant ID column named SID.
+- A unique set of metadata column names.
+- Matching recording filenames.
+- Missing numeric values, represented as None.
+- Finite, nonnegative AHI and OAHI values.
 
-C. Extract features
-   Start with summaries over all available sleep and separately over REM
-   and pooled NREM for each participant. Provide optional epoch-level
-   output when needed. Start with median, mean, standard deviation and IQR
-   of HR, BVP, EDA and temperature, plus summaries of accelerometer
-   magnitude after checking axis units. For IBI-derived variability
-   (e.g. RMSSD or SDNN), document valid-interval criteria and minimum
-   coverage. Compute successive differences within continuous valid runs
-   and avoid connecting intervals across recording gaps or stage changes.
-   Pool valid observations or weight summaries by their coverage as
-   appropriate. Record feature units, counts, durations and extraction
-   settings. Emit missing values for undefined features.
+AGE and GENDER are the preferred local column names, with Age and GEDNER also
+accepted by the loader. BMI and AHI/OAHI are retained as numeric metadata.
+Medical history and sleep-disorder text remain source text; interpretation
+rules must be implemented by callers. PatientInfo stores AHI and OAHI
+separately and supports configurable AHI category thresholds. Missing AHI
+remains unclassified.
 
-D. Assemble analysis tables
-   Output a long feature table keyed by participant and stage (or epoch)
-   and a participant-level table for analysis. Validate key uniqueness
-   and join cardinality. Retain cohort and coverage information. Build
-   paired REM/NREM contrasts only for participants with both strata and
-   document the contrast direction.
+Additional participant columns are preserved as additional_metadata.
+Reported hypertension is classified by the reusable
+extract_hypertension_status() helper as reported, not_reported, or unknown;
+missing history is unknown. The participant preprocessing utility exposes this
+classification and configurable binary AHI categories. PatientInfo's own
+classify_ahi() method continues to provide the three-category classification.
+scripts/preprocess_snoring.py is a legacy utility; snoring is not a current
+research outcome.
 
-E. Describe and model
-   Report cohort size, group counts, missingness, feature distributions
-   and effect estimates with confidence intervals. Use paired methods
-   for within-participant REM/NREM comparisons and independent-group
-   methods for participant-level comparisons. If modelling repeated
-   observations, account for clustering within participant. Choose the
-   regression family once the outcome is specified, for example linear
-   for a continuous outcome, logistic for a binary outcome, or ordinal
-   logistic for ordered categories if its assumptions are appropriate.
-   Provide unadjusted and adjusted estimates with an explicit covariate
-   list, reference levels, analysis sample sizes and diagnostics. Plan
-   for multiple comparisons when testing many features and check
-   sensitivity to missingness and coverage criteria.
+The QC calibration and analysis-group helpers default to a binary split at
+AHI 15 events/hour (AHI < 15 and AHI >= 15) and three categories at 5 and 15
+events/hour (AHI < 5, 5 <= AHI < 15, and AHI >= 15). These thresholds are
+configurable and must be recorded with each experiment.
 
-5. Analysis and reporting approach from the course example
+2.2 64 Hz wearable recordings
 
-- Once the question is chosen, state the intended user and clinical
-  decision, the literature rationale for the chosen measures, feasibility
-  given analytic sample sizes, quality of the reference, potential
-  confounders and limits of the intended claim.
-- Inspect representative recordings and label boundaries before applying
-  the pipeline to the cohort. Start with simple features and add filtering
-  or more complex features if the measure requires them. Use the same
-  implementation and settings for examples and cohort-wide runs.
-- Show a cohort flow from the available recordings to each analysis.
-  Give reasons for attrition and compare the available characteristics
-  of included and excluded participants. Review extreme values against
-  the corresponding recordings and justify exclusions by signal quality
-  or physiological criteria.
-- Check the wearable measurement against a suitable independent
-  reference when available, then assess the clinical association
-  separately. For example, a comparison to PSG ECG-derived measurements
-  would use overlapping valid segments. Document reference limitations.
-  Include representative participant examples alongside cohort summaries.
-- If prediction is added, compare to a simple baseline and, where
-  relevant, a clinical-only model. Use participant-level validation and
-  describe variability across splits. Check that predicted labels and
-  candidate predictors do not share information by construction.
+The primary wearable files include TIMESTAMP and Empatica E4 signals aligned
+on a 64 Hz grid. The documented original signal properties are:
 
-6. Implementation and outputs
+Signal   Original rate   Unit / representation
+BVP      64 Hz           arbitrary unit
+ACC X/Y/Z 32 Hz          1/64 g, stored in synchronized 3-axis rows
+EDA      4 Hz            microSiemens
+TEMP     4 Hz            degrees Celsius
+HR       approximately 1 Hz  beats per minute
+IBI      beat-derived     milliseconds, subject to representation validation
 
-Keep file loading, preprocessing, feature extraction and statistical
-analysis callable independently. Pass cohort rules, feature definitions,
-coverage limits and model formulas as settings. Use notebooks to call
-these functions and display results. Produce reproducible CSV tables for
-quality control, features, cohort flow and statistical results, with
-figures as needed. Save the settings used for each analysis run. If
-prediction is added later, split by participant and fit transformations
-using training data within each split.
+The 64 Hz grid is storage representation, not proof that every row represents
+a new physiological observation. HR and IBI repeat or remain missing according
+to their source and released representation. EDA and TEMP similarly contain
+repeated values on the common grid.
 
-When the clinical question is finalised, specify the cohort, outcome,
-exposures, analysis unit, primary comparison, covariates, missing-data
-rules and planned sensitivity analyses before running confirmatory models.
+BaseSignal and its subclasses preserve original timestamps and stored numeric
+values. n_samples counts stored rows, including missing and repeated rows.
+It does not count independent observations.
 
-7. Project references
+ACC is represented as synchronized ACC_X, ACC_Y and ACC_Z columns.
+FeatureConfig supports an ACC magnitude of sqrt(X^2 + Y^2 + Z^2), but the
+magnitude includes gravity and is not a dynamic-activity measure without
+additional interpretation.
 
-- DREAMT v2.2.0 PhysioNet dataset description (attached PDF).
-- Metadata.txt, DREAMT file and column definitions.
-- Wearable Devices Project 2026-27.pdf, course example and analysis guidance.
+IBI requires special caution:
+
+- CSV-loaded IBI is currently treated as grid_aligned.
+- Repeated or resampled grid values are not an independent beat sequence.
+- Grid-aligned IBI must not be used for HRV.
+- No HRV feature calculation is implemented.
+- An externally validated BeatInterval representation can use
+  storage_sampling_rate=None and then support descriptive IBI features.
+  This distinction is metadata-level; it does not itself validate individual
+  beats.
+
+Separately, BVP-derived pulse-rate variability (PRV) is implemented in
+`src/prv`. It reuses saved accepted 30-second BVP QC windows, detects pulse
+peaks only within continuous finite segments, applies configurable PPI quality
+rules, and summarizes SDNN/RMSSD over complete non-overlapping 300-second
+windows. It is not ECG-derived HRV and does not use the grid-aligned IBI signal.
+The 64 Hz BVP sampling rate limits pulse timing precision; default PPI settings
+are calibration starting points, not clinical standards.
+
+2.3 100 Hz recordings
+
+data_100Hz/<SID>_PSG_df.csv combines resampled wearable and PSG channels and
+can contain ECG, airflow, respiratory effort, SaO2 and SNORE-derived channels.
+The dataset notes do not establish a completely interchangeable timestamp
+convention: 64 Hz and 100 Hz file variants require TIMESTAMP and interval
+verification. The 100 Hz files are outside the default DataConfig recording
+directory and are not used automatically by NightRecording.
+
+The 100 Hz format should be used only when the additional PSG or waveform
+reference is required and its timestamps and sampling interval have been
+verified. It must not be silently mixed with 64 Hz feature extraction.
+
+2.4 PSG and respiratory annotations
+
+Sleep_Stage uses technician-scored labels with a 30-second epoch convention:
+
+- R: REM
+- N1, N2, N3: NREM
+- W: wake
+- P: preparation
+- Missing: no valid stage label
+- Blank source values are also represented as Missing
+
+P and Missing are excluded from the finalized primary analysis.
+PSGLabels retains source timestamps and labels, preserves gaps, and returns
+clipped half-open StageInterval objects for queries. PSGConfig defaults:
+
+- excluded_stages: P and Missing
+- unknown_stage_policy: reject_for_stage_analysis
+- transition_policy: reject
+- epoch_duration_seconds: 30 seconds
+- epoch_origin_seconds: None
+
+Because P and Missing are the current primary exclusions, these stages should
+be explicitly excluded when creating PreprocessingConfig and WindowConfig.
+The existing code also supports unknown-stage policy="allow", but a window
+assigned Missing must remain a diagnostic stage and must not be interpreted
+as a known sleep stage.
+
+Respiratory annotation columns include Obstructive_Apnea,
+Central_Apnea, Hypopnea, Mixed_Apnea and Multiple_Events. NightRecording
+exposes these as sample-level EventAnnotation values. A value of 1 flags the
+source sample; it does not by itself reconstruct a clinically validated apnea
+event. Contiguous positive rows must not automatically be converted into event
+counts or durations.
+
+
+3. Timestamp and PSG alignment
+
+TIMESTAMP values are elapsed seconds from a dataset-specific shifted origin.
+The value is not the absolute clock time. Timestamps must be read in float64
+and preserved without reindexing or interpolation.
+
+The existing loader:
+
+- Reads the CSV header to discover requested signals.
+- Projects only requested columns.
+- Reads chunks according to DataConfig.chunk_size.
+- Retains rows in the half-open interval [start, end).
+- Validates timestamp uniqueness and ordering across chunks.
+- Does not cache wearable arrays after a loaded signal object is used.
+
+PSG epoch alignment may require a participant-specific epoch origin. The
+implementation supports DataConfig.epoch_origins and PSGLabels epoch intervals.
+It does not infer the sign or correction from the data. The sign and boundary
+definition must be established from participant-specific documentation or a
+reviewed offset table.
+
+For a constant origin:
+
+- epoch_duration_seconds defaults to 30 seconds.
+- epoch bounds are calculated from origin plus participant-specific multiples
+  of epoch duration.
+
+When one participant has variable or nonstandard boundaries,
+PSGLabels.from_epoch_intervals() or PSGLabels.from_intervals() can preserve
+explicit epoch intervals. These intervals must be reviewed and supplied rather
+than estimated.
+
+The pipeline keeps gaps in the original timeline and does not join disjoint
+selected segments into a synthetic continuous series. Windows crossing P,
+Missing, annotation gaps or recording discontinuities are rejected or marked
+incomplete according to the configured policy.
+
+
+4. Current project structure
+
+The repository contains the following implemented areas:
+
+src/config.py
+  DataConfig, AHIClassificationConfig, PSGConfig, QualityConfig,
+  PreprocessingConfig, WindowConfig and FeatureConfig.
+
+src/io/
+  CSVRecordingLoader: chunked CSV column projection and interval reads.
+  PatientRepository: metadata discovery and construction of Patient and
+  NightRecording objects.
+
+src/models/
+  PatientInfo and Patient: participant metadata and recording association.
+  NightRecording: header-based lazy signal discovery and lazy PSG/respiratory
+  loading.
+  BaseSignal and BVP/HR/IBI/EDA/TEMP/ACC subclasses.
+  StageInterval, EventAnnotation and PSGLabels.
+
+src/quality/
+  QualityCheck: abstract check interface.
+  QualityController: run only selected checks on supplied signals.
+  MissingValueCheck, TimestampIntegrityCheck, FlatlineCheck,
+  AbruptChangeCheck and RangeCheck. calibration: reusable subset selection,
+  per-signal window QC, retention summaries, descriptive group summaries,
+  reproducible cohort exports and source/configuration-aware resumption.
+  QualityCheckResult and QualityReport: masks, counts, intervals, metrics and
+  provenance.
+
+src/processing/
+  SignalPreprocessor: non-destructive masking and stage/interval selection.
+  ProcessedSignal: immutable-style source reference plus separate validity
+  and selection masks.
+  WindowGenerator: shared time windows with per-signal coverage.
+  AnalysisWindow, SignalWindow and WindowDataSegment.
+
+src/features/
+  FeatureInput and BaseFeatureExtractor: feature interfaces.
+  StatisticalFeatureExtractor for BVP, HR, EDA and TEMP.
+  ACCFeatureExtractor for per-axis and raw-magnitude statistics.
+  Optional IBI descriptive extraction for externally validated beat intervals.
+  IBIHRVFeatureExtractor, currently explicitly skipped.
+  FeatureExtractionController and FeatureAggregator.
+  FeatureResult, FeatureTables and DataFrame export helpers.
+
+src/visualization/
+  QC interval collection and plotting.
+  Feature tidy-table collection, descriptive summaries and distribution plots.
+
+scripts/
+  Standalone metadata and DREAMT inspection/preprocessing utilities.
+  These scripts are not part of the src package architecture unless explicitly
+  imported and should not be mistaken for implemented src statistical APIs.
+
+tests/
+  Synthetic pytest coverage for lazy loading, signals, metadata, PSG alignment,
+  QC, preprocessing, windows, features and visualization.
+
+Notebooks are exploratory demonstrations:
+
+- 04_pipeline_validation.ipynb: real/local pipeline validation.
+- 05_pipeline_explained.ipynb: pipeline education.
+- 06_qc_exploration.ipynb: QC interval and coverage exploration.
+- 07_feature_exploration.ipynb: feature and aggregation exploration.
+
+These notebooks demonstrate existing functionality. They are not a substitute
+for a final cohort analysis.
+
+
+5. Lazy loading and data ownership
+
+PatientRepository.get_patient_ids() matches metadata IDs and recording files
+without reading physiological arrays. NightRecording.get_available_signals()
+uses the CSV header. get_signals() loads only requested channels and, where
+provided, one interval.
+
+NightRecording caches PSGLabels and respiratory EventAnnotation objects after
+materialization. release() clears these annotation caches. Physiological signal
+arrays are not cached by the recording object. QC and feature extraction operate
+on already-loaded signal objects.
+
+BaseSignal timestamps and values are NumPy arrays. SignalPreprocessor does not
+modify the source values or timestamps. It records missing, invalid, QC,
+interval and stage masks. masked_values() creates a float copy only when the
+caller requests it.
+
+This separation keeps source data read-only and makes lazy loading, provenance
+and memory use explicit.
+
+
+6. Implemented quality control
+
+QualityController applies enabled checks to a BaseSignal.
+QualityConfig selects enabled checks, exclusionary checks and per-signal
+parameters.
+
+Implemented checks:
+
+- MissingValueCheck: NaN and infinity values.
+- TimestampIntegrityCheck: duplicate, nonmonotonic and nonfinite timestamps,
+  unexpected gaps and segment boundaries.
+- FlatlineCheck: constant or low-variation intervals using representative
+  observations from an original signal rate.
+- AbruptChangeCheck: candidate large adjacent changes, optionally using an
+  absolute threshold or robust median/MAD threshold.
+- RangeCheck: optional signal-specific lower and upper bounds.
+
+Missing values and timestamp integrity are exclusionary by default.
+These two checks run for every signal by default. Flatline, abrupt-change and
+range checks are disabled unless configured for a particular signal through
+QualityConfig.check_parameters, or explicitly enabled globally through
+enabled_checks. A check configured in check_parameters runs only for the
+matching signal (or all signals when configured with "*"). Additional checks
+are diagnostic unless included in exclusionary_checks_by_signal for that
+signal. A globally exclusionary additional check must also be enabled and
+evaluated for every signal. Range has no physiological bounds configured
+and is skipped until bounds are supplied. The combined validity mask
+intersects only enabled, evaluated exclusionary checks. It returns None when
+a selected exclusionary result is skipped or missing instead of treating
+unevaluated samples as valid.
+
+No universal physiological thresholds are built into the code. Threshold
+calibration must use the final research plan, a limited representative subset,
+and visual inspection. Check parameters can use wildcard and exact signal-name
+settings.
+
+Repeated 64 Hz rows must not trigger flatline or lower-frequency resampling
+false positives. The implementation can select representative observations
+based on original sampling rate, but it cannot reconstruct the exact original
+sensor phase if source phase information is absent.
+
+
+7. Implemented preprocessing and windows
+
+SignalPreprocessor combines:
+
+- original finite/missing masks;
+- QC validity;
+- optional interval selection;
+- optional PSG stage selection.
+
+ProcessedSignal.selection_mask combines interval and stage selection.
+validity_mask combines QC validity with selection. Processing history and QC
+metadata are retained.
+
+WindowGenerator uses WindowConfig.duration_seconds and either step_seconds or
+overlap_seconds. It supports optional start/end bounds, minimum valid grid-row
+coverage, stage assignment policy, allowed stages, majority coverage and
+incomplete policies.
+
+The stage assignment policies are:
+
+- single_stage: one stage must cover the window.
+- majority_stage: one stage must meet minimum majority coverage.
+- mixed_stage: assign Mixed for multiple known stages.
+
+WindowConfig.allowed_stages=None derives eligible stages from
+PSGConfig.excluded_stages. An explicit allowed_stages set overrides that
+default. P and Missing are excluded by default, W is retained, and Missing is rejected unless
+unknown_stage_policy="allow".
+
+The finalized analysis should explicitly select W, R, N1, N2 and N3 and
+exclude P and Missing. Half-open windows are generated in source timestamp
+coordinates. Discontinuities are retained as separate WindowDataSegment
+objects.
+
+Per-signal window data retain:
+
+- stored grid-row observations;
+- valid grid-row count and coverage;
+- independent observation count where the signal representation supports it;
+- valid independent observation count;
+- status and rejection/incomplete reasons;
+- processing and QC provenance.
+
+Minimum valid coverage is an optional grid-row policy. It is not an automatic
+universal scientific threshold.
+
+
+8. Implemented feature extraction and aggregation
+
+StatisticalFeatureExtractor is implemented for BVP, HR, EDA and TEMP.
+Supported statistics include mean, median, standard deviation, variance,
+minimum, maximum, selected percentiles, IQR and range.
+
+The default resampling_policy is independent_observations. This policy selects
+representative observations according to the signal's original sampling rate
+within continuous segments. stored_grid is available for explicit grid-row
+feature summaries. Features do not infer independent observations from repeated
+values alone.
+
+ACCFeatureExtractor supports per-axis statistics and raw magnitude.
+
+IBI descriptive extraction is implemented only for externally validated beat
+interval representations. Grid-aligned IBI is skipped and IBI HRV is explicitly
+out of scope.
+
+`src.prv` provides a separate BVP-derived PRV pipeline. It consumes saved final
+BVP QC results without rerunning or modifying QC, splits at gaps and non-finite
+samples, and generates complete 5-minute PRV windows. It exports PPI/peak/window
+diagnostics and participant medians across accepted windows. PRV is not ECG HRV,
+does not validate the IBI column, and is subject to the 64 Hz BVP timing limit.
+
+FeatureAggregation creates:
+
+- segment-level pooled distribution features;
+- window-level feature rows;
+- stage-level feature rows;
+- patient-level feature rows.
+
+Window-level results intentionally represent overlapping windows and must not
+be treated as independent patient observations. Stage and patient aggregation
+operates directly on selected source observations, without averaging window
+statistics. Consecutive overlapping windows therefore do not receive extra
+weight in direct stage/patient aggregation.
+
+Patient columns follow a configurable
+"{signal}_{feature}_{stage}" naming template. The default stage groups are REM,
+NREM, sleep and eligible. The eligible group pools W, R, N1, N2 and N3.
+Coverage columns report candidate and valid observation counts,
+valid coverage fraction and nominal analyzed duration where an observation rate
+is available.
+
+Existing feature names, units and parameters are retained in result tables.
+Missing features are represented as NaN with reason/status fields.
+FeatureTables.export_csv() writes all selected tables and refuses to overwrite
+existing files unless overwrite=True.
+
+
+9. QC and feature visualization
+
+src/visualization contains reusable, separate data collection and plotting
+functions:
+
+- collect_qc_windows and collect_qc_intervals.
+- merge_qc_intervals and summarize_qc_intervals.
+- QC interval plots with raw signals, flags, exclusions, PSG context and
+  respiratory sample flags.
+- collect_window_features and patient feature conversion.
+- describe_features.
+- grouped, individual and combined feature distribution plots.
+- feature-versus-coverage and batch plotting utilities.
+
+Matplotlib is optional for pipeline and pytest use; it is included as a
+development dependency for notebooks and visualization tests.
+
+These tools preserve the distinction among:
+
+- accepted window;
+- diagnostic QC warning;
+- excluded sample;
+- rejected window;
+- window-level feature;
+- patient-level feature.
+
+
+10. Reproducibility and experiment configuration
+
+Every experiment or sensitivity analysis should record:
+
+- Data paths and participant IDs.
+- Participant-specific PSG epoch origins or explicit epoch intervals.
+- Included and excluded stages.
+- QualityConfig enabled/exclusionary checks and signal-specific parameters.
+- PreprocessingConfig enabled operations.
+- Window duration, step or overlap and coverage policy.
+- FeatureConfig signals, extractors, statistics and resampling policy.
+- AHI category definitions and covariates.
+- Common feature thresholds.
+- Software/package versions and repository revision.
+
+Configurations are frozen dataclasses and should be created explicitly rather
+than modified after use. Intermediate feature tables and final outputs should
+be written separately and not overwrite source recordings.
+
+The requirements declare NumPy and pandas as runtime dependencies.
+pytest, Matplotlib, ipykernel, nbformat and nbconvert are development
+dependencies.
+
+
+11. Existing implementation versus final methodological plan
+
+Existing now:
+
+- Participant, recording and signal models.
+- Lazy, bounded CSV loading.
+- PSG and respiratory annotation representations.
+- Configurable QC masks and provenance.
+- Non-destructive preprocessing and window generation.
+- Statistical and ACC feature extraction.
+- Window, segment, stage and patient feature tables.
+- QC and feature visualization.
+- Reusable QC calibration helpers, hypertension-status extraction, and a
+  configurable calibration notebook. Full-cohort exports use per-patient CSV
+  window metadata and source/configuration manifests; Parquet support is not
+  installed in the current environment.
+- Synthetic and real-patient validation infrastructure.
+
+Planned for later methodological phases, and not implemented as current src
+statistics or regression APIs:
+
+- Final scientific QC thresholds still require expert review and explicit
+  selection; the calibration notebook supports subset experiments and
+  descriptive full-cohort exclusion summaries but does not choose thresholds.
+- Main patient-level feature matrix pooling W, R and NREM in the required way.
+- Custom high-activity and high-variability features and median-of-patient-Q75
+  common thresholds.
+- Feature correlation and redundancy filtering.
+- Mann-Whitney U, Kruskal-Wallis, Spearman and FDR outputs.
+- Binary and multinomial logistic regression.
+- L1 exploratory feature selection.
+- Reported-hypertension secondary analysis.
+- Optional sensitivity analyses.
+
+No predictive classification, statistical test, custom-threshold, or
+regression implementation should be described as existing pipeline
+functionality.
+
+
+12. Known implementation-plan consistency issues
+
+The following items require attention in later phases:
+
+1. The finalized plan pools W, REM and NREM into one patient-level
+   representation. The patient aggregation API now provides the `eligible`
+   stage group for W, R, N1, N2 and N3. Wake remains available as the
+   individual `W` stage in stage-level output.
+
+2. The finalized plan has no REM/NREM comparison in the primary analysis.
+   Existing REM/NREM tables are available and useful for QC calibration or
+   exploratory diagnostics, but must not become primary outcomes.
+
+3. The finalized plan requires P and Missing exclusion. WindowConfig supports
+   explicit allowed-stage sets and Missing-policy rejection. An experiment
+   should use an explicit W/R/N1/N2/N3 selection rather than relying only on
+   the default P exclusion.
+
+4. Custom Q75-derived activity features, 75th percentile window metrics and
+   common-threshold denominators are planned, not implemented in src/features.
+
+5. General feature-association tests, FDR adjustment, logistic regression and
+   odds-ratio reporting are not implemented in src. The implemented Spearman
+   helper is limited to descriptive QC-rejection versus AHI diagnostics.
+
+6. PatientInfo.classify_ahi() provides the three-category 5/15 classification.
+   The reusable calibration and participant-preprocessing helpers additionally
+   provide a configurable binary threshold that defaults to 15. Use identical,
+   documented thresholds in all analyses.
+
+7. Hypertension extraction is text-based and deliberately conservative.
+   Family-history-only or ambiguous mentions are unknown; review source
+   terminology before interpreting the status as a clinical diagnosis.
+
+8. Grid-aligned IBI has no validated HRV implementation. Beat-level IBI
+   reconstruction remains outside the current scope.
+
+9. The 64 Hz 100 Hz variants and locally available CSV layouts must be
+   confirmed before cohort-wide analysis. DataConfig's default 64 Hz layout
+   is the implemented source; the 100 Hz PSG layout is not loaded automatically.
+
+10. Window coverage and feature coverage should not be confused with
+    independent observations. Common-threshold calculations and final
+    denominators must use sufficiently documented valid windows or observations
+    and retain QC metadata.
+
+
+13. Project references
+
+- final_pipeline_description.txt: authoritative finalized research objectives,
+  statistical analysis and methodology.
+- docs/pipeline_architecture.md: detailed implementation architecture.
+- docs/experiment_configuration_guide.md: reproducible experiment settings.
+- docs/visualization_guide.md: QC and feature explorer usage.
+- DREAMT v2.2.0 documentation and Metadata.txt: source signal and file details.

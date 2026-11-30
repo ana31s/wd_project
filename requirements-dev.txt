@@ -1,0 +1,6 @@
+-r requirements.txt
+pytest
+matplotlib
+ipykernel
+nbformat
+nbconvert

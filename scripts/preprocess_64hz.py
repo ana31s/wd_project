@@ -1,4 +1,4 @@
-"""Stream DREAMT wearable CSVs into separate REM/NREM analysis copies.
+"""Stream DREAMT wearable CSVs into eligible-stage analysis copies.
 
 Uses only the standard library. TIMESTAMP retains its original values and
 gaps. Sleep_Stage retains the original PSG label for each kept row.
@@ -18,7 +18,7 @@ DEFAULT_INPUT = DATA_DIR / "data_64Hz"
 DEFAULT_OUTPUT = DATA_DIR / "data_64Hz_preprocessed"
 
 GROUPED_STAGE = "Sleep_Stage_Grouped"
-STAGE_GROUPS = {"N1": "NR", "N2": "NR", "N3": "NR", "R": "R"}
+STAGE_GROUPS = {"W": "W", "N1": "NR", "N2": "NR", "N3": "NR", "R": "R"}
 MISSING = frozenset(("", "nan", "na", "n/a", "null", "none", "missing", "<na>"))
 APNEA_COLUMNS = ("Obstructive_Apnea", "Central_Apnea", "Hypopnea", "Mixed_Apnea", "Multiple_Events")
 
@@ -63,7 +63,7 @@ def preprocess_file(source: str | Path, destination: str | Path) -> dict[str, in
                     stage = row[stage_index].strip()
                     grouped_stage = STAGE_GROUPS.get(stage)
                     if grouped_stage is None:
-                        if stage not in {"P", "W"} and stage.lower() not in MISSING:
+                        if stage != "P" and stage.lower() not in MISSING:
                             raise ValueError(f"{source}:{reader.line_num}: unknown stage {stage!r}")
                         counts["excluded_rows"] += 1
                         continue

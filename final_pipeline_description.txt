@@ -1,0 +1,780 @@
+# Wearable Devices Project 2026–2027
+
+## Exploring Associations Between Empatica E4 Physiological Signals and Sleep-Disordered Breathing Severity in the DREAMT Dataset
+
+### 1. Project Overview
+
+This project investigates whether physiological features derived from the Empatica E4 wearable device are associated with the severity of sleep-disordered breathing, measured by the Apnea–Hypopnea Index (AHI).
+
+The analysis uses the DREAMT dataset, which contains overnight physiological recordings from approximately 100 participants, together with polysomnography (PSG) annotations and clinical metadata.
+
+The primary objective is to identify wearable-derived physiological features that differ across AHI severity categories and to investigate which features demonstrate the strongest associations with AHI.
+
+As an additional exploratory analysis, the project will examine whether the most relevant AHI-associated features also show different distributions between participants with and without reported hypertension.
+
+**The project focuses on association analysis rather than developing a predictive screening model.** Logistic regression will be used primarily to examine multivariable associations and interpret odds ratios, not to claim validated predictive performance in unseen patients.
+
+---
+
+## 2. Research Objectives
+
+### Primary Objective
+
+To investigate associations between patient-level physiological features extracted from Empatica E4 recordings and sleep-disordered breathing severity, defined using AHI.
+
+Specific aims:
+
+1. Extract physiologically meaningful features from wearable signals.
+2. Aggregate window-level features into patient-level representations.
+3. Compare feature distributions across two-category and three-category AHI classifications.
+4. Identify features showing the strongest associations with AHI using statistical tests, effect sizes, and regression analysis.
+5. Investigate associations between physiological features and continuous AHI as a complementary analysis.
+
+### Secondary Exploratory Objective
+
+To examine whether selected AHI-associated physiological features show different distributions between participants with reported hypertension and those without reported hypertension.
+
+This analysis is cross-sectional and exploratory. It does not assess the future risk of developing hypertension or establish causal relationships.
+
+---
+
+## 3. Dataset and Data Sources
+
+### 3.1. DREAMT Dataset
+
+The analysis uses approximately 100 participants from the DREAMT dataset.
+
+Available data include:
+
+- Empatica E4 physiological signals.
+- PSG-derived sleep-stage annotations.
+- Respiratory annotations and AHI measurements.
+- Participant demographic and clinical metadata.
+
+The following wearable signals will be considered:
+
+| Signal | Description |
+|---|---|
+| BVP | Blood volume pulse |
+| HR | Heart rate |
+| IBI | Inter-beat intervals, subject to representation and quality validation |
+| EDA | Electrodermal activity |
+| TEMP | Skin temperature |
+| ACC | Three-axis accelerometer measurements |
+
+IBI-derived heart rate variability features will only be included if a reliable beat-level representation can be established. Resampled or repeated IBI values must not be treated as independent beat intervals.
+
+### 3.2. Use of PSG Information
+
+PSG information will be used for:
+
+- Identifying preparation and missing-data periods.
+- Defining the eligible recording intervals.
+- Providing reference AHI values.
+- Supporting diagnostic QC analyses by sleep stage.
+
+PSG sleep-stage labels will **not** be used as physiological features or predictors in the main association analysis.
+
+### 3.3. Included Sleep Stages
+
+The main analysis will include:
+
+- Wake (W)
+- REM (R)
+- NREM (N1, N2, N3)
+
+The following stages will be excluded:
+
+- Preparation (P)
+- Missing
+
+All included stages will be pooled for feature extraction and patient-level aggregation.
+
+Features will not be extracted separately for REM, NREM, or Wake in the main analysis.
+
+Sleep-stage information may still be used during QC calibration to investigate whether data exclusion differs across stages.
+
+Original timestamps must be preserved. Excluding P and Missing must not cause discontinuous recording segments to be concatenated into artificial continuous signals.
+
+---
+
+## 4. Clinical Variables and Participant Groups
+
+### 4.1. AHI Classification
+
+Two AHI classification schemes will be investigated.
+
+**Binary classification**
+
+Participants will be divided into two AHI categories using the configurable
+threshold of 15 events/hour:
+
+| Category | AHI |
+|---|---|
+| Lower AHI | AHI < 15 |
+| Higher AHI | AHI ≥ 15 |
+
+**Three-category classification**
+
+The categories are configurable and use thresholds of 5 and 15 events/hour:
+
+| Category | AHI |
+|---|---|
+| Low | AHI < 5 |
+| Mild | 5 ≤ AHI < 15 |
+| Moderate-to-severe | AHI ≥ 15 |
+
+These categories will be configurable rather than hard-coded into patient objects.
+
+Continuous AHI will also be retained for supplementary association analyses.
+
+### 4.2. Hypertension
+
+Hypertension status will be extracted from the participant medical history.
+
+Because the available medical history may not represent an exhaustive list of diagnoses, the distinction should be interpreted as:
+
+- Reported hypertension
+- Hypertension not reported
+
+Unknown or missing information should be retained separately where identifiable.
+
+Hypertension is not the primary target of the study.
+
+### 4.3. Potential Confounders
+
+Available demographic and clinical variables, particularly age, sex, and BMI, will be examined as potential confounders.
+
+Given the limited sample size, multivariable analyses will use a small number of covariates, with model complexity determined by the available group sizes.
+
+---
+
+## 5. Overall Analysis Pipeline
+
+The planned workflow is:
+
+1. Exploratory Data Analysis (EDA).
+2. QC threshold calibration on a small representative subset.
+3. Window configuration assessment.
+4. Selection and documentation of the baseline QC configuration.
+5. Application of QC to all participants.
+6. Assessment of QC exclusion patterns across clinical groups and sleep stages.
+7. Window-level physiological feature extraction.
+8. Patient-level feature aggregation.
+9. Calculation of common thresholds for selected custom features.
+10. Construction of the patient-level feature matrix.
+11. Feature correlation analysis.
+12. Univariate statistical association analysis.
+13. Exploratory multivariable logistic regression.
+14. Interpretation and selection of the most relevant physiological features.
+15. Exploratory hypertension analysis.
+
+---
+
+## 6. Exploratory Data Analysis
+
+Initial EDA will be performed separately by another project team member.
+
+It will examine:
+
+- Participant demographics.
+- AHI distributions.
+- Binary and three-category AHI group sizes.
+- Hypertension prevalence.
+- Missing clinical information.
+- Recording characteristics.
+- Relevant relationships between clinical variables.
+
+The results will guide the interpretation of subsequent analyses and help identify potential sample-size limitations.
+
+---
+
+## 7. Quality Control Calibration
+
+### 7.1. Objective
+
+The objective of QC calibration is to select reasonable signal-specific quality thresholds that identify technically unreliable recordings while preserving as much valid physiological information as possible.
+
+QC thresholds must not be optimized to maximize associations with AHI or hypertension.
+
+### 7.2. Calibration Subset
+
+Approximately 10–15 participants will be selected for initial QC calibration.
+
+The subset should represent variation in:
+
+- AHI severity.
+- Reported hypertension status.
+- Recording quality.
+- Recording duration.
+
+This subset will be used for technical and visual evaluation, not for reliable statistical inference about QC bias.
+
+### 7.3. Threshold Experiments
+
+For selected QC checks, several reasonable threshold settings will be compared.
+
+A simple one-parameter-at-a-time strategy will be used:
+
+- Vary one QC threshold.
+- Keep other QC settings fixed or disabled where appropriate.
+- Calculate the resulting percentage of rejected windows.
+- Inspect representative flagged and retained signal intervals.
+- Compare the results across threshold settings.
+
+Where practical, thresholds may be classified as lenient, default, and strict.
+
+The experiments will be limited to a manageable number of configurations.
+
+### 7.4. Visual QC Assessment
+
+Visualizations will show:
+
+- Raw signals.
+- QC-flagged intervals.
+- Rejected windows.
+- Accepted windows with diagnostic QC warnings.
+- Nearby signal context.
+- Other wearable channels.
+- PSG stages and respiratory annotations where useful.
+
+Visual inspection will focus on identifying obvious technical abnormalities rather than making expert clinical judgments about physiological signal quality.
+
+Atypical physiological activity must not automatically be classified as an artifact.
+
+### 7.5. Data Retention Criterion
+
+The primary retention metric will be the percentage of rejected windows:
+
+\[
+\text{Rejected Windows (\%)} =
+\frac{N_{\text{rejected windows}}}
+{N_{\text{eligible windows}}}\times100
+\]
+
+Eligible windows are generated from the included stages W, REM, and NREM before applying QC rejection rules.
+
+A target of **no more than approximately 5% rejected windows** will be used as a practical calibration guideline.
+
+This is not an absolute requirement. Higher rejection may be acceptable if justified by clear technical signal problems.
+
+The following statistics will be recorded for each signal:
+
+- Number of eligible windows.
+- Number of rejected windows.
+- Rejected-window percentage.
+- Median rejected percentage across participants.
+- IQR.
+- Maximum rejected percentage.
+
+Signal-specific rejection will be preferred where appropriate, rather than excluding all signals because one channel fails QC.
+
+### 7.6. Window Configuration
+
+Candidate window durations:
+
+- 30 seconds.
+- 60 seconds.
+- 120 seconds.
+
+Non-overlapping windows will be preferred for simplicity and interpretability.
+
+The final window configuration will be selected based on:
+
+- Data retention.
+- Stability and interpretability of extracted features.
+- Availability of sufficient valid windows.
+- Computational practicality.
+
+Windows must not cross excluded stages or discontinuities in the original recording timeline.
+
+### 7.7. Preliminary QC Bias Assessment
+
+During calibration, rejected-window percentages will be visualized using boxplots and individual participant points.
+
+Comparisons will include:
+
+- AHI categories.
+- Reported hypertension groups.
+- Wake, REM, and NREM stages.
+
+These comparisons will be descriptive because the calibration subset is small.
+
+The aim is to identify obvious differences in exclusion patterns, not to establish statistical independence.
+
+### 7.8. Full-Dataset QC Bias Assessment
+
+After fixing the QC configuration, the same rules will be applied to all participants.
+
+QC exclusion percentages will then be examined in relation to:
+
+- Continuous AHI using Spearman correlation.
+- AHI categories using group-level distributions.
+- Reported hypertension using group-level distributions.
+- Sleep stages using stage-specific rejection summaries.
+
+For stage-specific analyses, rejected-window percentages will be calculated within each stage and participant, avoiding the treatment of windows as independent participants.
+
+A detected association between QC rejection and AHI will not automatically lead to changing the QC thresholds or retaining technically invalid windows.
+
+Instead, it will be investigated and reported as a possible source of selection bias.
+
+If substantial QC-related differences are observed, a limited sensitivity analysis using an alternative reasonable QC configuration may be performed.
+
+---
+
+## 8. Physiological Feature Extraction
+
+### 8.1. General Approach
+
+Features will be calculated from valid wearable signal windows and aggregated into one patient-level feature vector.
+
+All included sleep stages will contribute to the same patient-level representation.
+
+No stage-specific physiological predictors will be included in the main analysis.
+
+### 8.2. Standard Features
+
+Candidate features include:
+
+- Mean.
+- Median.
+- Standard deviation.
+- Interquartile range.
+- Selected variability measures.
+
+The final feature set will be relatively small, approximately 10–15 physiologically interpretable patient-level features, including custom features.
+
+Not every mathematical statistic needs to be extracted from every signal.
+
+Feature selection should consider physiological relevance, signal characteristics, missingness, and redundancy.
+
+### 8.3. Custom High-Activity and High-Variability Features
+
+Several custom features will describe the percentage of valid windows showing relatively high values of a selected window-level metric.
+
+Candidate examples:
+
+| Custom feature | Window-level metric |
+|---|---|
+| ACC high-activity percentage | Standard deviation of ACC magnitude |
+| HR high-HR percentage | Mean HR |
+| EDA high-variability percentage | Standard deviation of EDA |
+
+These features are exploratory and represent data-derived relative activity or variability, not validated clinical thresholds.
+
+### 8.4. Common Threshold Calculation
+
+A common threshold will be calculated independently for each selected window-level metric.
+
+The following procedure will be used:
+
+1. Calculate the metric for all valid windows of each participant.
+2. Calculate the 75th percentile (Q75) of that metric separately for each participant.
+3. Calculate the median of these patient-specific Q75 values.
+4. Use this median as a single common threshold across all participants.
+5. Calculate the percentage of valid windows exceeding the common threshold for each participant.
+
+For example, for ACC:
+
+\[
+Q_i = Q_{0.75}
+\left(\{SD(ACC_{\mathrm{magnitude},w})\}_{w\in i}\right)
+\]
+
+\[
+T_{\mathrm{ACC}} =
+\operatorname{median}_{i}(Q_i)
+\]
+
+\[
+\text{ACC High Activity \%}_i =
+\frac{\#\{w:SD(ACC_{\mathrm{magnitude},w})>T_{\mathrm{ACC}}\}}
+{N_{i,\mathrm{valid}}}\times100
+\]
+
+This approach gives each participant equal influence when determining the common threshold, regardless of recording length.
+
+Thresholds will be calculated using all eligible participants, without using AHI or hypertension labels.
+
+Participants without sufficient valid windows will be handled explicitly and will not contribute an artificial Q75 value.
+
+### 8.5. Physiological Interpretation
+
+Custom features must have a short physiological rationale.
+
+For example, ACC high-activity percentage may serve as a proxy for increased nocturnal motor activity.
+
+However, it must not be interpreted as a direct measurement of sleep fragmentation, respiratory events, or clinical sleep quality.
+
+Similarly, elevated HR and EDA variability may reflect physiological activity but can also be influenced by artifacts, individual baseline differences, and other factors.
+
+---
+
+## 9. Patient-Level Aggregation
+
+Each participant will be represented by one row in the final feature matrix.
+
+Patient-level features may include:
+
+- Median window-level values.
+- IQR of window-level values.
+- Typical within-window variability.
+- Percentage of windows exceeding a common threshold.
+
+The aggregation method will be selected according to the meaning of each feature.
+
+For example:
+
+- Median window HR represents a typical HR level across the recording.
+- IQR of window mean HR describes between-window variability.
+- Median window HR standard deviation describes typical within-window variability.
+
+These measures must not be treated as interchangeable.
+
+Only valid windows will contribute to the corresponding feature.
+
+The number of contributing windows and signal-specific QC coverage will be retained as metadata.
+
+The final dataset will contain:
+
+- Participant ID.
+- Patient-level physiological features.
+- Continuous AHI.
+- Binary AHI group.
+- Three-category AHI group.
+- Reported hypertension status.
+- Relevant demographic variables.
+- QC and feature-availability metadata.
+
+---
+
+## 10. Feature Correlation Analysis
+
+Before multivariable regression, correlations between patient-level features will be examined.
+
+### 10.1. Method
+
+Spearman correlation will be calculated using all available participants.
+
+A correlation matrix and heatmap will be generated.
+
+Highly correlated pairs will be identified using a preliminary threshold:
+
+\[
+|\rho|>0.85
+\]
+
+This threshold is a practical heuristic rather than a universal criterion.
+
+### 10.2. Redundancy Reduction
+
+For highly correlated features, one representative feature may be retained for multivariable regression.
+
+The decision will be based on:
+
+- Physiological interpretability.
+- Missing-data proportion.
+- Measurement reliability.
+- Simplicity of calculation.
+
+The original full feature matrix will be preserved.
+
+Correlation filtering will not automatically remove features from univariate association analyses.
+
+AHI labels will not be used to choose between redundant features.
+
+---
+
+## 11. Univariate Association Analysis
+
+### 11.1. Main Comparisons
+
+Each physiological feature will be compared across:
+
+- Binary AHI groups.
+- Three-category AHI groups.
+
+Candidate statistical tests:
+
+- Mann–Whitney U for two groups.
+- Kruskal–Wallis for three groups.
+
+The choice of test will be checked against the properties of the data and the scientific comparison.
+
+### 11.2. Reported Results
+
+For each feature, report:
+
+- Number of participants with valid values.
+- Group-specific median and IQR.
+- Raw p-value.
+- Benjamini–Hochberg FDR-adjusted p-value.
+- Appropriate effect size.
+
+Nominal significance at p < 0.05 will be distinguished from significance after multiple-testing correction.
+
+Statistical tests will be used to investigate associations, **not as an automatic feature-selection filter before regression**.
+
+### 11.3. Continuous AHI
+
+As a complementary analysis, Spearman correlation will be calculated between each physiological feature and continuous AHI.
+
+This will help assess associations that may not be fully captured by categorical AHI thresholds.
+
+### 11.4. Interpretation
+
+Statistical significance will not be treated as equivalent to physiological importance.
+
+Results will be interpreted using:
+
+- Effect size.
+- Direction of association.
+- Distributional overlap.
+- Missingness and QC coverage.
+- Physiological plausibility.
+
+Because the study is exploratory and uses a limited sample, findings will be considered hypothesis-generating rather than independently validated.
+
+---
+
+## 12. Multivariable Logistic Regression
+
+### 12.1. Purpose
+
+Logistic regression will be used to explore the joint associations between selected physiological features and AHI severity categories.
+
+The objective is explanatory rather than predictive.
+
+No claim of validated classification performance in new patients will be made.
+
+### 12.2. Models
+
+Two regression models are planned:
+
+**Model 1 — Binary logistic regression**
+
+Outcome: two-category AHI classification.
+
+**Model 2 — Multinomial logistic regression**
+
+Outcome: three-category AHI classification.
+
+Because AHI severity categories are ordered, the interpretation of the multinomial model will explicitly account for the chosen reference category.
+
+### 12.3. Feature Selection and Multicollinearity
+
+The regression feature set will be reduced using:
+
+- Physiological interpretability.
+- Feature availability.
+- Spearman correlation filtering.
+- A limited number of predictors.
+
+L1-regularized logistic regression may be used as an additional exploratory method for coefficient shrinkage and sparse feature selection.
+
+L1 selection will not be interpreted as a formal test of independent statistical association.
+
+Strongly correlated features may be represented by one physiologically meaningful feature.
+
+### 12.4. Coefficient Interpretation
+
+Regression results will include:
+
+- Coefficients.
+- Odds ratios.
+- Direction of association.
+- Reference outcome categories.
+- Information about feature scaling.
+
+Where continuous predictors are standardized:
+
+\[
+OR=e^\beta
+\]
+
+will be interpreted as the change in odds associated with a one-standard-deviation increase in the predictor, holding other model variables constant.
+
+For multinomial regression, separate coefficients and odds ratios will be reported for each non-reference outcome category.
+
+Odds ratios will not be treated as directly comparable feature-importance scores without considering uncertainty, scaling, and correlations.
+
+### 12.5. Validation and Limitations
+
+A train/test split and cross-validation are not mandatory for the primary association analysis.
+
+All eligible participants may be used for the exploratory regression models.
+
+However:
+
+- In-sample classification accuracy will not be interpreted as predictive performance.
+- Data-driven feature selection will be acknowledged.
+- Model complexity will be constrained by the sample size and group sizes.
+- Regression results will not be presented as externally validated.
+
+If predictive performance is reported in an optional supplementary analysis, appropriate cross-validation and leakage-safe preprocessing will be required.
+
+---
+
+## 13. Selection of Features for Interpretation
+
+Approximately 3–5 physiological features will be selected for detailed interpretation and the secondary hypertension analysis.
+
+Selection will consider:
+
+1. Strength and consistency of univariate associations with AHI.
+2. Effect sizes.
+3. Multiple-testing-adjusted results.
+4. Regression coefficient direction and stability.
+5. Redundancy between features.
+6. Physiological interpretability.
+
+Features will not be ranked solely by p-value or absolute odds ratio.
+
+Any selection based on the observed results will be explicitly described as exploratory.
+
+---
+
+## 14. Exploratory Hypertension Analysis
+
+Selected AHI-associated features will be compared between participants with reported hypertension and those without reported hypertension.
+
+The analysis will include:
+
+- Boxplots with individual patient observations where practical.
+- Group-specific median and IQR.
+- Sample sizes.
+- Optional Mann–Whitney U tests and effect sizes.
+
+The analysis will be descriptive and hypothesis-generating.
+
+Age, BMI, sex, and other potential confounders will be considered when interpreting observed differences.
+
+The study will not claim that wearable-derived features predict future hypertension or that AHI causes hypertension.
+
+---
+
+## 15. Software Architecture and Reproducibility
+
+The existing Python pipeline uses modular components for:
+
+- Patient metadata.
+- Physiological signal representations.
+- PSG labels.
+- Overnight recordings.
+- Lazy data loading.
+- Signal quality control.
+- Window generation.
+- Feature extraction.
+- Patient-level aggregation.
+- QC and feature visualization.
+
+The architecture should remain reusable and configurable.
+
+Future work should build on existing public APIs rather than duplicating previously implemented functionality.
+
+### Reproducibility Requirements
+
+All experiments should record:
+
+- QC check configurations and thresholds.
+- Window duration and overlap.
+- Included and excluded stages.
+- Feature definitions.
+- Patient-level aggregation methods.
+- Common Q75-derived thresholds.
+- AHI category definitions.
+- Statistical test settings.
+- Regression specifications.
+- Random seeds where applicable.
+
+Raw recordings must not be modified.
+
+Intermediate outputs and final results should be saved separately.
+
+---
+
+## 16. Expected Outputs
+
+The project should produce the following principal outputs.
+
+### QC Outputs
+
+- QC calibration summary.
+- Selected baseline QC configuration.
+- Rejected-window percentages by participant and signal.
+- QC bias assessment figures and tables.
+
+### Feature Outputs
+
+- Window-level feature dataset.
+- Patient-level feature matrix.
+- Common Q75-derived thresholds.
+- Feature descriptive statistics.
+- Feature correlation matrix.
+
+### Statistical Outputs
+
+- Binary AHI group comparisons.
+- Three-category AHI group comparisons.
+- Continuous AHI correlations.
+- Effect sizes and adjusted p-values.
+
+### Regression Outputs
+
+- Binary logistic regression results.
+- Multinomial logistic regression results.
+- Coefficients and odds ratios.
+- Selected features and interpretation.
+
+### Exploratory Hypertension Outputs
+
+- Distributions of selected physiological features by reported hypertension status.
+- Descriptive group comparisons.
+- Discussion of possible confounding and limitations.
+
+---
+
+## 17. Main Methodological Limitations
+
+The study has several important limitations:
+
+1. The sample contains approximately 100 participants, limiting statistical precision and multivariable model complexity.
+2. The study is observational and cross-sectional, so causal relationships cannot be established.
+3. PSG annotations are used to define eligible recording intervals, although physiological predictors are derived exclusively from wearable signals.
+4. Signal quality and QC-related exclusions may differ between AHI groups.
+5. Data-derived thresholds and exploratory feature selection may produce sample-dependent results.
+6. Multiple statistical comparisons increase the risk of false-positive findings.
+7. Hypertension information from medical history may be incomplete.
+8. Regression coefficients may be unstable in small or imbalanced AHI groups.
+9. Associations observed in this dataset may not generalize to other populations or recording conditions.
+
+These limitations will be explicitly discussed in the final report.
+
+---
+
+## 18. Final Project Scope
+
+The project is designed to remain manageable within the available time.
+
+**Essential components:**
+
+- QC calibration and full-dataset QC.
+- Patient-level physiological feature extraction.
+- AHI group comparisons.
+- Feature correlation analysis.
+- Exploratory logistic regression.
+- Exploratory hypertension analysis.
+
+**Optional components, only if time permits:**
+
+- Sensitivity analysis using alternative QC thresholds.
+- Additional custom physiological features.
+- Extended confounder-adjusted regression models.
+- Cross-validated predictive evaluation.
+
+Complex machine-learning models, extensive hyperparameter searches, advanced HRV extraction without validated beat-level data, and sleep-stage-specific predictive models are outside the current project scope.
+
+### Final Research Aim
+
+To determine which physiological characteristics measured by the Empatica E4 show the strongest exploratory associations with sleep-disordered breathing severity in the DREAMT dataset, and whether these characteristics also differ according to reported hypertension status.
